@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multi-Timer A/B/C</title>
+    <style>
+        :root { --bg: #f8f9fa; --card: #ffffff; --text: #333; --primary: #007bff; --stop: #dc3545; --reset: #6c757d; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); display: flex; justify-content: center; padding: 20px; margin: 0; }
+        .container { width: 100%; max-width: 500px; background: var(--card); padding: 20px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); }
+        h2 { text-align: center; margin-bottom: 20px; font-size: 1.2rem; border-bottom: 2px solid var(--bg); padding-bottom: 10px; }
+        .timer-box { margin-bottom: 15px; padding: 15px; border-radius: 12px; background: var(--bg); }
+        .label { font-size: 0.9rem; font-weight: bold; color: #666; margin-bottom: 5px; }
+        .time-display { font-family: 'Courier New', Courier, monospace; font-size: 2.2rem; font-weight: bold; text-align: center; }
+        .stats { font-size: 0.8rem; color: #888; text-align: right; margin-top: 5px; }
+        .controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 20px; }
+        button { padding: 15px 5px; border: none; border-radius: 10px; font-weight: bold; cursor: pointer; color: white; transition: opacity 0.2s; font-size: 1rem; }
+        .btn-start { background: var(--primary); }
+        .btn-stop { background: var(--stop); }
+        .btn-reset { background: var(--reset); }
+        .btn-test { background: #ffc107; color: #333; grid-column: span 3; margin-top: 10px; padding: 10px; font-size: 0.8rem; }
+        button:active { opacity: 0.7; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Timer Dashboard</h2>
+
+    <div class="timer-box">
+        <div class="label">タイマーA (30分ループ)</div>
+        <div id="displayA" class="time-display">30:00</div>
+        <div class="stats">A 合計稼働: <span id="totalA">00:00:00</span></div>
+    </div>
+
+    <div class="timer-box">
+        <div class="label">タイマーB (10分通知 × 3)</div>
+        <div id="displayB" class="time-display">10:00</div>
+    </div>
+
+    <div class="timer-box">
+        <div class="label">タイマーC (待機中計測)</div>
+        <div id="displayC" class="time-display">00:00.0</div>
+        <div class="stats">C 合計稼働: <span id="totalC">00:00:00</span></div>
+    </div>
+
+    <div class="controls">
+        <button class="btn-stop" onclick="stopTimers()">STOP</button>
+        <button class="btn-start" onclick="startTimers()">START</button>
+        <button class="btn-reset" onclick="resetTimers()">RESET</button>
+        <button class="btn-test" onclick="playNotificationSound()">通知音を試験する</button>
+    </div>
+</div>
+
+<script>
+    let timerState = 'stopped'; // 'running' or 'stopped'
+    let lastTick = Date.now();
+    
+    let timeA = 1800; // 30分(秒)
+    let timeB = 600;  // 10分(秒)
+    let timeC = 0;    // ミリ秒
+    
+    let totalA_ms = 0;
+    let totalC_ms = 0;
+
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    function formatTime(sec) {
+        let m = Math.floor(sec / 60);
+        let s = Math.floor(sec % 60);
+        return `${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`;
+    }
+
+    function formatTimeMs(ms) {
+        let s = Math.floor(ms / 1000);
+        let m = Math.floor(s / 60);
+        let ss = s % 60;
+        let ms_part = Math.floor((ms % 1000) / 100);
+        return `${m.toString().padStart(2,'0')}:${ss.toString().padStart(2,'0')}.${ms_part}`;
+    }
+
+    function formatTotal(ms) {
+        let s = Math.floor(ms / 1000);
+        let h = Math.floor(s / 3600);
+        let m = Math.floor((s % 3600) / 60);
+        let ss = s % 60;
+        return `${h.toString().padStart(2,'0')}:${m.toString().padStart(2,'0')}:${ss.toString().padStart(2,'0')}`;
+    }
+
+    function playNotificationSound() {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, audioCtx.currentTime); // A5 note
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 1);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 1);
+    }
+
+    function update() {
+        const now = Date.now();
+        const dt = now - lastTick;
+        lastTick = now;
+
+        if (timerState === 'running') {
+            // AとBの処理
+            let deltaSec = dt / 1000;
+            timeA -= deltaSec;
+            timeB -= deltaSec;
+            totalA_ms += dt;
+
+            if (timeA <= 0) {
+                timeA = 1800; // 30分ループ
+            }
+            if (timeB <= 0) {
+                playNotificationSound();
+                timeB = 600; // 10分ループ
+            }
+            
+            document.getElementById('displayA').innerText = formatTime(timeA);
+            document.getElementById('displayB').innerText = formatTime(timeB);
+            document.getElementById('totalA').innerText = formatTotal(totalA_ms);
+        } else if (timerState === 'stopped') {
+            // Cの処理（STOPボタンが押されている間）
+            timeC += dt;
+            totalC_ms += dt;
+            document.getElementById('displayC').innerText = formatTimeMs(timeC);
+            document.getElementById('totalC').innerText = formatTotal(totalC_ms);
+        }
+
+        requestAnimationFrame(update);
+    }
+
+    function startTimers() {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        timerState = 'running';
+        // STARTを押すとCは止まってリセットされる
+        timeC = 0;
+        document.getElementById('displayC').innerText = "00:00.0";
+    }
+
+    function stopTimers() {
+        timerState = 'stopped';
+    }
+
+    function resetTimers() {
+        timerState = 'stopped';
+        timeA = 1800;
+        timeB = 600;
+        timeC = 0;
+        totalA_ms = 0;
+        totalC_ms = 0;
+        document.getElementById('displayA').innerText = "30:00";
+        document.getElementById('displayB').innerText = "10:00";
+        document.getElementById('displayC').innerText = "00:00.0";
+        document.getElementById('totalA').innerText = "00:00:00";
+        document.getElementById('totalC').innerText = "00:00:00";
+    }
+
+    // メインループ開始
+    requestAnimationFrame(update);
+</script>
+
+</body>
+</html>
